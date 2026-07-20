@@ -1,10 +1,17 @@
 package org.opendma.rest.server;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.JarURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Properties;
+import java.util.jar.JarFile;
+import java.util.jar.Manifest;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
@@ -52,8 +59,12 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/opendma")
 public class OpendmaController {
 
+    protected static final String SERVICE_VERSION = "0.8";
+    protected static final String UNKNOWN_OPENDMA_VERSION = "unknown";
+    protected static final String OPENDMA_API_POM_PROPERTIES = "META-INF/maven/org.opendma/opendma-api/pom.properties";
 
     private final OdmaSessionProvider sessionProvider;
+    protected final String opendmaVersion;
 
     private Log log = LogFactory.getLog(OpendmaController.class);    
 
@@ -66,6 +77,7 @@ public class OpendmaController {
     @Autowired
     public OpendmaController(OdmaSessionProvider sessionProvider) {
         this.sessionProvider = sessionProvider;
+        this.opendmaVersion = detectOpendmaVersion();
     }
     
     @GetMapping(value = "/", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -83,9 +95,92 @@ public class OpendmaController {
             return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
         }
 
-        ServiceRoot serviceRoot = new ServiceRoot("0.7.0", "0.7.0", session.getRepositoryIds(), session.getSupportedQueryLanguages());
+        ServiceRoot serviceRoot = new ServiceRoot(opendmaVersion, SERVICE_VERSION, session.getRepositoryIds(), session.getSupportedQueryLanguages());
         return new ResponseEntity<ServiceRoot>(serviceRoot, HttpStatus.OK);
 
+    }
+
+    protected String detectOpendmaVersion() {
+        String classResourceName = OdmaObject.class.getName().replace('.', '/') + ".class";
+        ClassLoader classLoader = OdmaObject.class.getClassLoader();
+        URL classResource = classLoader == null
+                ? ClassLoader.getSystemResource(classResourceName)
+                : classLoader.getResource(classResourceName);
+
+        if (classResource != null && "jar".equals(classResource.getProtocol())) {
+            try {
+                JarURLConnection connection = (JarURLConnection) classResource.openConnection();
+                connection.setUseCaches(false);
+                try (JarFile jarFile = connection.getJarFile()) {
+                    String manifestVersion = getSpecificationVersion(jarFile.getManifest());
+                    if (manifestVersion != null) {
+                        return manifestVersion;
+                    }
+                    String pomVersion = getPomPropertiesVersion(jarFile);
+                    if (pomVersion != null) {
+                        return pomVersion;
+                    }
+                }
+            } catch (IOException e) {
+                log.warn("Failed reading OpenDMA API version from jar", e);
+            }
+        }
+
+        Package odmaPackage = OdmaObject.class.getPackage();
+        if (odmaPackage != null && isNotBlank(odmaPackage.getSpecificationVersion())) {
+            return odmaPackage.getSpecificationVersion().trim();
+        }
+
+        String pomVersion = getPomPropertiesVersion(classLoader);
+        if (pomVersion != null) {
+            return pomVersion;
+        }
+
+        log.warn("Failed detecting OpenDMA API version");
+        return UNKNOWN_OPENDMA_VERSION;
+    }
+
+    private String getSpecificationVersion(Manifest manifest) {
+        if (manifest == null) {
+            return null;
+        }
+        String specificationVersion = manifest.getMainAttributes().getValue("Specification-Version");
+        return isNotBlank(specificationVersion) ? specificationVersion.trim() : null;
+    }
+
+    private String getPomPropertiesVersion(JarFile jarFile) throws IOException {
+        if (jarFile.getEntry(OPENDMA_API_POM_PROPERTIES) == null) {
+            return null;
+        }
+        try (InputStream inputStream = jarFile.getInputStream(jarFile.getEntry(OPENDMA_API_POM_PROPERTIES))) {
+            return getPomPropertiesVersion(inputStream);
+        }
+    }
+
+    private String getPomPropertiesVersion(ClassLoader classLoader) {
+        InputStream inputStream = classLoader == null
+                ? ClassLoader.getSystemResourceAsStream(OPENDMA_API_POM_PROPERTIES)
+                : classLoader.getResourceAsStream(OPENDMA_API_POM_PROPERTIES);
+        if (inputStream == null) {
+            return null;
+        }
+        try (InputStream closeableInputStream = inputStream) {
+            return getPomPropertiesVersion(closeableInputStream);
+        } catch (IOException e) {
+            log.warn("Failed reading OpenDMA API version from pom.properties", e);
+            return null;
+        }
+    }
+
+    private String getPomPropertiesVersion(InputStream inputStream) throws IOException {
+        Properties properties = new Properties();
+        properties.load(inputStream);
+        String version = properties.getProperty("version");
+        return isNotBlank(version) ? version.trim() : null;
+    }
+
+    private boolean isNotBlank(String value) {
+        return value != null && !value.trim().isEmpty();
     }
 
     @GetMapping(value = "/obj/{repoid:.+}", produces = MediaType.APPLICATION_JSON_VALUE)
