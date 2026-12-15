@@ -280,6 +280,43 @@ public class OpendmaController {
 
     }
     
+    @GetMapping(value = "/obj-by-path", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ServiceObject> getObjectByPath(
+            @RequestParam("repoId") String repoId,
+            @RequestParam("path") String path,
+            @RequestParam(value = "include", required = false) String include,
+            HttpServletRequest httpRequest) {
+
+        IncludeListSpec includeListSpec = include == null ? null  : new IncludeListSpec(IncludeSpecParser.parse(include));
+
+        OdmaSession session;
+        try {
+            session = getSessionForRequest(httpRequest);
+        } catch (OdmaAuthenticationException ae) {
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("WWW-Authenticate", "Basic realm=\"OpenDMA REST Service\"");
+            return new ResponseEntity<>(headers, HttpStatus.UNAUTHORIZED);
+        } catch (Exception e) {
+            log.error("Failed acquiring session", e);
+            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+
+        OdmaQName[] propertyNames = null;
+        if(includeListSpec != null && !includeListSpec.hasWildcards() && !includeListSpec.isDefaultIncluded()) {
+            propertyNames = includeListSpec.getIncludedPropertyNames();
+        }
+
+        OdmaObject obj;
+        try {
+            obj = session.getObjectByPath(new OdmaId(repoId), path, propertyNames);
+        } catch (OdmaObjectNotFoundException e) {
+            return new ResponseEntity<ServiceObject>(HttpStatus.NOT_FOUND);
+        }
+        ServiceObject serviceRoot = new ServiceObject(obj, includeListSpec, rescanPreparedProperties);
+        return new ResponseEntity<ServiceObject>(serviceRoot, HttpStatus.OK);
+
+    }
+
     @GetMapping(value = "/type", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ServiceObject> getType(
             @RequestParam("repoId") String repoId,
