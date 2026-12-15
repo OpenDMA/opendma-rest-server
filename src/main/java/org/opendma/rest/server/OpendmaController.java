@@ -19,6 +19,7 @@ import javax.validation.Valid;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
+import org.opendma.api.OdmaClass;
 import org.opendma.api.OdmaContent;
 import org.opendma.api.OdmaId;
 import org.opendma.api.OdmaObject;
@@ -279,6 +280,42 @@ public class OpendmaController {
 
     }
     
+    @GetMapping(value = "/type", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ServiceObject> getType(
+            @RequestParam("repoId") String repoId,
+            @RequestParam("qname") String qname,
+            @RequestParam(value = "include", required = false) String include,
+            HttpServletRequest httpRequest) {
+        final OdmaId repositoryId;
+        final OdmaQName typeName;
+        try {
+            repositoryId = new OdmaId(repoId);
+            typeName = OdmaQName.fromString(qname);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().build();
+        }
+        IncludeListSpec includeListSpec = include == null ? null : new IncludeListSpec(IncludeSpecParser.parse(include));
+
+        OdmaSession session;
+        try {
+            session = getSessionForRequest(httpRequest);
+        } catch (OdmaAuthenticationException e) {
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("WWW-Authenticate", "Basic realm=\"OpenDMA REST Service\"");
+            return new ResponseEntity<>(headers, HttpStatus.UNAUTHORIZED);
+        } catch (Exception e) {
+            log.error("Failed acquiring session", e);
+            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+
+        try {
+            OdmaClass type = session.getType(repositoryId, typeName);
+            return ResponseEntity.ok(new ServiceObject(type, includeListSpec, rescanPreparedProperties));
+        } catch (OdmaObjectNotFoundException e) {
+            return ResponseEntity.notFound().build();
+        }
+    }
+
     @PostMapping(value = "/search", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> search(
             @Valid @RequestBody RepositorySearchRequest searchRequest,
