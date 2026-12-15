@@ -36,70 +36,48 @@ public class IncludeSpecParser {
     public static List<IncludeSpec> parse(String input) {
         List<IncludeSpec> result = new ArrayList<>();
         
-        if(input == null) {
+        if (input == null || input.isEmpty()) {
             return result;
         }
 
-        StringBuilder segment = new StringBuilder();
-        boolean escapeNext = false;
-
+        StringBuilder part = new StringBuilder();
+        String token = null;
+        boolean escaped = false;
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
-
-            if (escapeNext) {
-                segment.append(c);
-                escapeNext = false;
+            if (escaped) {
+                part.append(c);
+                escaped = false;
             } else if (c == '\\') {
-                escapeNext = true;
+                escaped = true;
             } else if (c == ';') {
-                processSegment(segment.toString(), result);
-                segment.setLength(0);
+                addEntry(result, token, part);
+                part.setLength(0);
+                token = null;
+            } else if (c == '@') {
+                if (token != null) {
+                    throw OpendmaProblem.invalidRequest("Invalid include entry.");
+                }
+                token = part.toString();
+                part.setLength(0);
             } else {
-                segment.append(c);
+                part.append(c);
             }
         }
-
-        processSegment(segment.toString(), result);
-
+        if (escaped) {
+            throw OpendmaProblem.invalidRequest("Incomplete escape in include.");
+        }
+        addEntry(result, token, part);
         return result;
     }
 
-    private static void processSegment(String segment, List<IncludeSpec> result) {
-        if (segment.isEmpty()) return;
-
-        StringBuilder prefix = new StringBuilder();
-        StringBuilder value = new StringBuilder();
-
-        boolean escapeNext = false;
-        boolean foundAt = false;
-
-        for (int i = 0; i < segment.length(); i++) {
-            char c = segment.charAt(i);
-
-            if (escapeNext) {
-                if (foundAt) {
-                    value.append(c);
-                } else {
-                    prefix.append(c);
-                }
-                escapeNext = false;
-            } else if (c == '\\') {
-                escapeNext = true;
-            } else if (c == '@' && !foundAt) {
-                foundAt = true;
-            } else {
-                if (foundAt) {
-                    value.append(c);
-                } else {
-                    prefix.append(c);
-                }
-            }
+    private static void addEntry(List<IncludeSpec> result, String token, StringBuilder property) {
+        if (token != null && token.isEmpty()) {
+            throw OpendmaProblem.invalidContinuation();
         }
-
-        String finalPrefix = foundAt && prefix.length() > 0 ? prefix.toString() : null;
-        String finalValue = foundAt ? value.toString() : prefix.toString();
-
-        result.add(new IncludeSpec(finalPrefix, finalValue));
+        if (property.length() == 0) {
+            throw OpendmaProblem.invalidRequest("An include entry requires a property name.");
+        }
+        result.add(new IncludeSpec(token, property.toString()));
     }
-
 }

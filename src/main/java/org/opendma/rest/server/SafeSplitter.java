@@ -33,6 +33,9 @@ public class SafeSplitter {
             }
         }
 
+        if (escapeNext) {
+            return java.util.Collections.emptyList();
+        }
         // Add the last part
         result.add(current.toString());
 

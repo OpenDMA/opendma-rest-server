@@ -14,8 +14,8 @@ import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 
 import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
-import javax.validation.Valid;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -31,7 +31,6 @@ import org.opendma.api.OdmaSession;
 import org.opendma.api.OdmaSessionProvider;
 import org.opendma.exceptions.OdmaAuthenticationException;
 import org.opendma.exceptions.OdmaException;
-import org.opendma.exceptions.OdmaInvalidDataTypeException;
 import org.opendma.exceptions.OdmaObjectNotFoundException;
 import org.opendma.exceptions.OdmaPropertyNotFoundException;
 import org.opendma.exceptions.OdmaQuerySyntaxException;
@@ -49,6 +48,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -96,7 +96,7 @@ public class OpendmaController {
             return new ResponseEntity<>(headers, HttpStatus.UNAUTHORIZED);
         } catch (Exception e) {
             log.error("Failed acquiring session", e);
-            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+            throw OpendmaProblem.serviceFailure();
         }
 
         ServiceRoot serviceRoot = new ServiceRoot(opendmaVersion, SERVICE_VERSION, session.getRepositoryIds(), session.getSupportedQueryLanguages());
@@ -216,14 +216,14 @@ public class OpendmaController {
             return new ResponseEntity<>(headers, HttpStatus.UNAUTHORIZED);
         } catch (Exception e) {
             log.error("Failed acquiring session", e);
-            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+            throw OpendmaProblem.serviceFailure();
         }
 
         OdmaRepository repo;
         try {
-            repo = session.getRepository(new OdmaId(repoId));
+            repo = session.getRepository(parseId(repoId, "repoId"));
         } catch (OdmaObjectNotFoundException e) {
-            return new ResponseEntity<ServiceObject>(HttpStatus.NOT_FOUND);
+            throw OpendmaProblem.notFound();
         }
         ServiceObject serviceRoot = new ServiceObject(repo, includeListSpec, rescanPreparedProperties);
         return new ResponseEntity<ServiceObject>(serviceRoot, HttpStatus.OK);
@@ -261,7 +261,7 @@ public class OpendmaController {
             return new ResponseEntity<>(headers, HttpStatus.UNAUTHORIZED);
         } catch (Exception e) {
             log.error("Failed acquiring session", e);
-            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+            throw OpendmaProblem.serviceFailure();
         }
 
         OdmaQName[] propertyNames = null;
@@ -271,9 +271,9 @@ public class OpendmaController {
 
         OdmaObject obj;
         try {
-            obj = session.getObject(new OdmaId(repoId), new OdmaId(objId), propertyNames);
+            obj = session.getObject(parseId(repoId, "repoId"), parseId(objId, "objId"), propertyNames);
         } catch (OdmaObjectNotFoundException e) {
-            return new ResponseEntity<ServiceObject>(HttpStatus.NOT_FOUND);
+            throw OpendmaProblem.notFound();
         }
         ServiceObject serviceRoot = new ServiceObject(obj, includeListSpec, rescanPreparedProperties);
         return new ResponseEntity<ServiceObject>(serviceRoot, HttpStatus.OK);
@@ -298,7 +298,7 @@ public class OpendmaController {
             return new ResponseEntity<>(headers, HttpStatus.UNAUTHORIZED);
         } catch (Exception e) {
             log.error("Failed acquiring session", e);
-            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+            throw OpendmaProblem.serviceFailure();
         }
 
         OdmaQName[] propertyNames = null;
@@ -308,9 +308,9 @@ public class OpendmaController {
 
         OdmaObject obj;
         try {
-            obj = session.getObjectByPath(new OdmaId(repoId), path, propertyNames);
+            obj = session.getObjectByPath(parseId(repoId, "repoId"), path, propertyNames);
         } catch (OdmaObjectNotFoundException e) {
-            return new ResponseEntity<ServiceObject>(HttpStatus.NOT_FOUND);
+            throw OpendmaProblem.notFound();
         }
         ServiceObject serviceRoot = new ServiceObject(obj, includeListSpec, rescanPreparedProperties);
         return new ResponseEntity<ServiceObject>(serviceRoot, HttpStatus.OK);
@@ -323,14 +323,8 @@ public class OpendmaController {
             @RequestParam("qname") String qname,
             @RequestParam(value = "include", required = false) String include,
             HttpServletRequest httpRequest) {
-        final OdmaId repositoryId;
-        final OdmaQName typeName;
-        try {
-            repositoryId = new OdmaId(repoId);
-            typeName = OdmaQName.fromString(qname);
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().build();
-        }
+        OdmaId repositoryId = parseId(repoId, "repoId");
+        OdmaQName typeName = parseQName(qname, "qname");
         IncludeListSpec includeListSpec = include == null ? null : new IncludeListSpec(IncludeSpecParser.parse(include));
 
         OdmaSession session;
@@ -342,20 +336,20 @@ public class OpendmaController {
             return new ResponseEntity<>(headers, HttpStatus.UNAUTHORIZED);
         } catch (Exception e) {
             log.error("Failed acquiring session", e);
-            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+            throw OpendmaProblem.serviceFailure();
         }
 
         try {
             OdmaClass type = session.getType(repositoryId, typeName);
             return ResponseEntity.ok(new ServiceObject(type, includeListSpec, rescanPreparedProperties));
         } catch (OdmaObjectNotFoundException e) {
-            return ResponseEntity.notFound().build();
+            throw OpendmaProblem.notFound();
         }
     }
 
     @PostMapping(value = "/search", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> search(
-            @Valid @RequestBody RepositorySearchRequest searchRequest,
+            @RequestBody RepositorySearchRequest searchRequest,
             HttpServletRequest httpRequest) {
         return search(searchRequest.getRepoId(), searchRequest, httpRequest);
     }
@@ -370,6 +364,13 @@ public class OpendmaController {
 
     private ResponseEntity<?> search(String repoId, SearchRequest searchRequest, HttpServletRequest httpRequest) {
 
+        OdmaId repositoryId = parseId(repoId, "repoId");
+        OdmaQName language = parseQName(searchRequest.getLanguage(), "language");
+        String query = searchRequest.getQuery();
+        if (query == null) {
+            throw OpendmaProblem.invalidRequest("The search body requires a query string.");
+        }
+
         OdmaSession session;
         try {
             session = getSessionForRequest(httpRequest);
@@ -378,19 +379,20 @@ public class OpendmaController {
             headers.set("WWW-Authenticate", "Basic realm=\"OpenDMA REST Service\"");
             return new ResponseEntity<>(headers, HttpStatus.UNAUTHORIZED);
         } catch (Exception e) {
-            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+            log.error("Failed acquiring session", e);
+            throw OpendmaProblem.serviceFailure();
         }
 
         OdmaSearchResult result;
         try {
-            result = session.search(new OdmaId(repoId), OdmaQName.fromString(searchRequest.getLanguage()), searchRequest.getQuery());
+            result = session.search(repositoryId, language, query);
         } catch (OdmaObjectNotFoundException e) {
-            return new ResponseEntity<>(HttpStatus.NOT_FOUND);
+            throw OpendmaProblem.notFound();
         } catch (OdmaQuerySyntaxException e) {
-            return new ResponseEntity<String>(e.getMessage(), HttpStatus.BAD_REQUEST);
+            throw OpendmaProblem.querySyntax(e.getMessage());
         } catch (Exception e) {
             log.error("Search failed", e);
-            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+            throw OpendmaProblem.serviceFailure();
         }
         
         List<ServiceObject> items = new LinkedList<ServiceObject>();
@@ -417,6 +419,7 @@ public class OpendmaController {
     }
 
     private ResponseEntity<InputStreamResource> content(String repoId, String contentId, HttpServletRequest httpRequest) {
+        OdmaId repositoryId = parseId(repoId, "repoId");
 
         OdmaSession session;
         try {
@@ -426,28 +429,30 @@ public class OpendmaController {
             headers.set("WWW-Authenticate", "Basic realm=\"OpenDMA REST Service\"");
             return new ResponseEntity<>(headers, HttpStatus.UNAUTHORIZED);
         } catch (Exception e) {
-            return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+            log.error("Failed acquiring session", e);
+            throw OpendmaProblem.serviceFailure();
         }
         
         List<String> contentIdParts = SafeSplitter.split(contentId);
         if(contentIdParts.size() != 3) {
-            return new ResponseEntity<InputStreamResource>(HttpStatus.NOT_FOUND);
+            throw OpendmaProblem.notFound();
         }
-        String objId = contentIdParts.get(0);
+        OdmaId objectId;
         OdmaQName propName;
         try {
+            objectId = new OdmaId(contentIdParts.get(0));
             propName = OdmaQName.fromString(contentIdParts.get(1));
         } catch(IllegalArgumentException iae) {
-            return new ResponseEntity<InputStreamResource>(HttpStatus.NOT_FOUND);
+            throw OpendmaProblem.notFound();
         }
         int pos;
         try {
             pos = Integer.parseInt(contentIdParts.get(2));
         } catch(NumberFormatException nfe) {
-            return new ResponseEntity<InputStreamResource>(HttpStatus.NOT_FOUND);
+            throw OpendmaProblem.notFound();
         }
-        if(pos < 0 || pos > 1024) {
-            return new ResponseEntity<InputStreamResource>(HttpStatus.NOT_FOUND);
+        if(pos < 0) {
+            throw OpendmaProblem.notFound();
         }
         
         try {
@@ -455,39 +460,84 @@ public class OpendmaController {
             OdmaProperty prop;
             OdmaContent content;
             try {
-                obj = session.getObject(new OdmaId(repoId), new OdmaId(objId), null);
+                obj = session.getObject(repositoryId, objectId, null);
                 prop = obj.getProperty(propName);
                 if(prop.isMultiValue()) {
-                    content = prop.getContentList().get(pos);
+                    List<OdmaContent> streams = prop.getContentList();
+                    if (pos >= streams.size()) {
+                        throw OpendmaProblem.notFound();
+                    }
+                    content = streams.get(pos);
                 } else {
+                    if (pos != 0) {
+                        throw OpendmaProblem.notFound();
+                    }
                     content = prop.getContent();
                 }
-            } catch (OdmaObjectNotFoundException | OdmaPropertyNotFoundException | IndexOutOfBoundsException e) {
-                return new ResponseEntity<InputStreamResource>(HttpStatus.NOT_FOUND);
-            } catch (OdmaInvalidDataTypeException e) {
-                return new ResponseEntity<InputStreamResource>(HttpStatus.INTERNAL_SERVER_ERROR);
+            } catch (OdmaObjectNotFoundException | OdmaPropertyNotFoundException e) {
+                throw OpendmaProblem.notFound();
             }
-            HttpHeaders headers = new HttpHeaders();
-            headers.add("Cache-Control", "no-cache, no-store, must-revalidate");
-            headers.add("Pragma", "no-cache");
-            headers.add("Expires", "0");
-            InputStreamResource  resource = new InputStreamResource(content.getStream());
-            return ResponseEntity.ok()
-                    .headers(headers)
-                    .contentLength(content.getSize())
-                    .contentType(MediaType.APPLICATION_OCTET_STREAM)
-                    .body(resource);
-        } catch(Exception e) {
+            if (content == null) {
+                throw OpendmaProblem.notFound();
+            }
+            return ContentDownload.response(content);
+        } catch (OpendmaProblem e) {
+            throw e;
+        } catch (Exception e) {
             log.error("Failed acquiring object and content", e);
-            return new ResponseEntity<InputStreamResource>(HttpStatus.INTERNAL_SERVER_ERROR);
+            throw OpendmaProblem.serviceFailure();
         }
 
     }
     
-    // Send an empty 400 response even when the route only produces binary content.
+    private static OdmaId parseId(String value, String parameter) {
+        try {
+            return new OdmaId(value);
+        } catch (IllegalArgumentException e) {
+            throw OpendmaProblem.invalidRequest(parameter + " must be a nonblank identifier.");
+        }
+    }
+
+    private static OdmaQName parseQName(String value, String parameter) {
+        if (value != null) {
+            try {
+                return OdmaQName.fromString(value);
+            } catch (IllegalArgumentException e) {
+                throw OpendmaProblem.invalidRequest(parameter + " must be a qualified name.");
+            }
+        }
+        throw OpendmaProblem.invalidRequest(parameter + " is required.");
+    }
+
+    @ExceptionHandler(OpendmaProblem.class)
+    public ResponseEntity<byte[]> handleProblem(OpendmaProblem problem) {
+        return problem.toResponse();
+    }
+
     @ExceptionHandler(MissingServletRequestParameterException.class)
-    public ResponseEntity<Void> missingRequestParameter() {
-        return ResponseEntity.badRequest().build();
+    public ResponseEntity<byte[]> missingRequestParameter(MissingServletRequestParameterException ex) {
+        return OpendmaProblem.invalidRequest("Missing required query parameter: " + ex.getParameterName()).toResponse();
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<byte[]> invalidBody() {
+        return OpendmaProblem.invalidRequest("The search body must be a JSON object with string fields.").toResponse();
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<byte[]> handleOther(Exception ex, HttpServletRequest request,
+            HttpServletResponse response) throws Exception {
+        if (response.isCommitted()) {
+            if (MediaType.APPLICATION_OCTET_STREAM_VALUE.equals(response.getContentType())) {
+                ContentTransferAbort.abort(request, ex);
+            }
+            throw ex;
+        }
+        if (MediaType.APPLICATION_OCTET_STREAM_VALUE.equals(response.getContentType())) {
+            response.reset();
+        }
+        log.error("OpenDMA request failed", ex);
+        return OpendmaProblem.serviceFailure().toResponse();
     }
 
     private OdmaSession getSessionForRequest(HttpServletRequest httpRequest) throws OdmaException {

@@ -18,16 +18,22 @@ public class SearchRequest {
         return language;
     }
 
-    public void setLanguage(String language) {
-        this.language = language;
+    public void setLanguage(Object language) {
+        if (language != null && !(language instanceof String)) {
+            throw new IllegalArgumentException("language must be a string.");
+        }
+        this.language = (String) language;
     }
 
     public String getQuery() {
         return query;
     }
 
-    public void setQuery(String query) {
-        this.query = query;
+    public void setQuery(Object query) {
+        if (query != null && !(query instanceof String)) {
+            throw new IllegalArgumentException("query must be a string.");
+        }
+        this.query = (String) query;
     }
 
 }

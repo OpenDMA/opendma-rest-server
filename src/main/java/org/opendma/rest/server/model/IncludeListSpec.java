@@ -1,11 +1,14 @@
 package org.opendma.rest.server.model;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.opendma.api.OdmaQName;
 import org.opendma.rest.server.IncludeSpecParser.IncludeSpec;
+import org.opendma.rest.server.OpendmaProblem;
 
 public class IncludeListSpec {
 
@@ -14,23 +17,47 @@ public class IncludeListSpec {
     private Map<OdmaQName, String> includeSpecMap = new HashMap<OdmaQName, String>();
     
     public IncludeListSpec(List<IncludeSpec> includeList) {
-        for(IncludeSpec includeSpec : includeList) {
-            if("default".equals(includeSpec.propertySpec)) {
-                includeDefault =  true;
+        for (IncludeSpec includeSpec : includeList) {
+            String token = includeSpec.nextTokenPrefix;
+            if ("default".equals(includeSpec.propertySpec)) {
+                if (token != null) {
+                    throw OpendmaProblem.invalidContinuation();
+                }
+                includeDefault = true;
                 continue;
             }
+
+            OdmaQName name;
             try {
-                OdmaQName qn = OdmaQName.fromString(includeSpec.propertySpec);
-                if(qn.getNamespace().equals("*") || qn.getName().equals("*")) {
-                    hasWildcards = true;
+                name = OdmaQName.fromString(includeSpec.propertySpec);
+            } catch (IllegalArgumentException e) {
+                throw OpendmaProblem.invalidRequest("Include entries must use qualified property names.");
+            }
+            if (name.getNamespace().equals("*") || name.getName().equals("*")) {
+                if (token != null) {
+                    throw OpendmaProblem.invalidContinuation();
                 }
-                includeSpecMap.put(qn, includeSpec.nextTokenPrefix);
-            } catch(IllegalArgumentException iae) {
-                ; // ignore
+                hasWildcards = true;
+            }
+            if (token != null && includeSpecMap.get(name) != null) {
+                throw OpendmaProblem.invalidContinuation();
+            }
+            if (token != null || !includeSpecMap.containsKey(name)) {
+                includeSpecMap.put(name, token);
             }
         }
     }
-    
+
+    Set<OdmaQName> getContinuationProperties() {
+        Set<OdmaQName> names = new HashSet<>();
+        includeSpecMap.forEach((name, token) -> {
+            if (token != null) {
+                names.add(name);
+            }
+        });
+        return names;
+    }
+
     public boolean isDefaultIncluded() {
         return includeDefault;
     }

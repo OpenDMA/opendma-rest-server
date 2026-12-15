@@ -21,6 +21,8 @@ import org.opendma.api.OdmaType;
 import org.opendma.exceptions.OdmaInvalidDataTypeException;
 import org.opendma.rest.server.SafeSplitter;
 
+import org.opendma.rest.server.OpendmaProblem;
+
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -50,14 +52,21 @@ public class ServiceProperty {
     
     private boolean rescanPreparedProperties = false;
 
-    public ServiceProperty(OdmaProperty prop, String startToken, boolean enforceResolved, IncludeListSpec includeListSpec, OdmaId objId, boolean rescanPreparedProperties) {
+    public ServiceProperty(OdmaProperty prop, String startToken, boolean enforceResolved, IncludeListSpec includeListSpec, OdmaObject object, boolean rescanPreparedProperties) {
+        OdmaId objId = object.getId();
+        if (startToken != null) {
+            if (prop.getType() != OdmaType.REFERENCE || !prop.isMultiValue()) {
+                throw OpendmaProblem.invalidContinuation();
+            }
+            startToken = ContinuationToken.decode(object, prop.getName(), startToken);
+        }
         this.name = prop.getName().toString();
         this.type = prop.getType().toString();
         this.multiValue = prop.isMultiValue();
         this.readOnly = prop.isReadOnly();
         this.resolved = prop.getResolutionState() == PropertyResolutionState.RESOLVED || enforceResolved;
         if(this.resolved) {
-            this.value = prop.isMultiValue() ? convertMultiValue(prop.getName(), prop.getType(), prop.getValue(), startToken, includeListSpec, objId) : convertSingleValue(prop.getName(), prop.getType(), prop.getValue(), includeListSpec, objId, 0);
+            this.value = prop.isMultiValue() ? convertMultiValue(prop.getName(), prop.getType(), prop.getValue(), startToken, includeListSpec, object) : convertSingleValue(prop.getName(), prop.getType(), prop.getValue(), includeListSpec, objId, 0);
         } else {
             if(!prop.isMultiValue() && prop.getType() == OdmaType.REFERENCE && prop.getResolutionState() == PropertyResolutionState.IDRESOLVED) {
                 try {
@@ -74,7 +83,7 @@ public class ServiceProperty {
         this.rescanPreparedProperties = rescanPreparedProperties;
     }
     
-    private Object convertMultiValue(OdmaQName name, OdmaType type, Object value, String startToken, IncludeListSpec includeListSpec, OdmaId objId) {
+    private Object convertMultiValue(OdmaQName name, OdmaType type, Object value, String startToken, IncludeListSpec includeListSpec, OdmaObject object) {
         if(value == null) {
             throw new RuntimeException("multi-valued property must not be NULL");
         }
@@ -87,10 +96,26 @@ public class ServiceProperty {
                 OdmaPagingIterable<OdmaObject> pagingRefs = (OdmaPagingIterable<OdmaObject>)refs;
                 OdmaPageIterator<OdmaObject> pageIterator = pagingRefs.pageIterator();
                 if(startToken != null) {
-                    pageIterator.goToMark(startToken);
+                    try {
+                        pageIterator.goToMark(startToken);
+                    } catch (IllegalArgumentException | NoSuchElementException e) {
+                        throw OpendmaProblem.invalidContinuation();
+                    }
                 }
-                for(OdmaObject ref : pageIterator.getPage()) {
+                Iterable<OdmaObject> page;
+                try {
+                    page = pageIterator.getPage();
+                } catch (IllegalArgumentException | NoSuchElementException e) {
+                    if (startToken != null) {
+                        throw OpendmaProblem.invalidContinuation();
+                    }
+                    throw e;
+                }
+                for(OdmaObject ref : page) {
                     items.add(convertSingleValue(name, type, ref, includeListSpec, null, -1));
+                }
+                if (startToken != null && items.isEmpty()) {
+                    throw OpendmaProblem.invalidContinuation();
                 }
                 next = pageIterator.nextPageMark();
             } else {
@@ -101,15 +126,17 @@ public class ServiceProperty {
                     try {
                         skip = Integer.parseInt(startToken);
                     } catch(NumberFormatException nfe) {
-                        skip = 0;
+                        throw OpendmaProblem.invalidContinuation();
                     }
-                    for(int i = 0; i < skip; i++) {
-                        try {
-                            itObj.next();
-                            pos++;
-                        } catch(NoSuchElementException nsee) {
-                            break;
-                        }
+                    if (skip <= 0) {
+                        throw OpendmaProblem.invalidContinuation();
+                    }
+                    while (pos < skip && itObj.hasNext()) {
+                        itObj.next();
+                        pos++;
+                    }
+                    if (!itObj.hasNext()) {
+                        throw OpendmaProblem.invalidContinuation();
                     }
                 }
                 int count = 0;
@@ -125,14 +152,15 @@ public class ServiceProperty {
                     next = Integer.toString(pos);
                 }
             }
-            return new ServiceReferenceEnumeration(items, next);
+            return new ServiceReferenceEnumeration(items,
+                    next == null ? null : ContinuationToken.encode(object, name, next));
         } else {
             List<Object> result = new LinkedList<Object>();
             int pos = 0;
             @SuppressWarnings("unchecked")
             List<Object> values = (List<Object>)value;
             for(Object obj : values) {
-                result.add(convertSingleValue(name, type, obj, includeListSpec, objId, pos++));
+                result.add(convertSingleValue(name, type, obj, includeListSpec, object.getId(), pos++));
             }
             return result;
         }

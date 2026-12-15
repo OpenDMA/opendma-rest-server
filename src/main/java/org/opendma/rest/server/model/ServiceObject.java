@@ -5,14 +5,16 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Set;
 
 import org.opendma.api.OdmaId;
 import org.opendma.api.OdmaObject;
 import org.opendma.api.OdmaProperty;
 import org.opendma.api.OdmaPropertyInfo;
 import org.opendma.api.OdmaQName;
-import org.opendma.api.OdmaType;
 import org.opendma.exceptions.OdmaPropertyNotFoundException;
+
+import org.opendma.rest.server.OpendmaProblem;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
@@ -54,6 +56,8 @@ public class ServiceObject {
         // This code is highly optimised to avoid any unnecessary calls to obj.getOdmaClass() and obj.getOdmaClass().getProperties()
         // which could trigger round-trips to the backend system.
         ////////////////////////////////////
+        Set<OdmaQName> pendingContinuations = includeListSpec == null
+                ? java.util.Collections.emptySet() : includeListSpec.getContinuationProperties();
         if(includeListSpec == null) {
             // the service has been called without the `include=` query parameter
             Iterator<OdmaProperty> availableProperties = obj.availableProperties();
@@ -63,7 +67,7 @@ public class ServiceObject {
                     OdmaProperty prop = availableProperties.next();
                     String nextToken = null;
                     boolean enforceResolved = false;
-                    this.properties.add(new ServiceProperty(prop, nextToken, enforceResolved, includeListSpec, obj.getId(), rescanPreparedProperties));
+                    this.properties.add(new ServiceProperty(prop, nextToken, enforceResolved, includeListSpec, obj, rescanPreparedProperties));
                 }
                 this.complete = obj.availablePropertiesComplete();
             } else {
@@ -75,7 +79,7 @@ public class ServiceObject {
                         OdmaProperty prop = obj.getProperty(propName);
                         String nextToken = null;
                         boolean enforceResolved = false;
-                        this.properties.add(new ServiceProperty(prop, nextToken, enforceResolved, includeListSpec, obj.getId(), rescanPreparedProperties));
+                        this.properties.add(new ServiceProperty(prop, nextToken, enforceResolved, includeListSpec, obj, rescanPreparedProperties));
                     } catch(OdmaPropertyNotFoundException pnfe) {
                         this.complete = false;
                     }
@@ -95,9 +99,9 @@ public class ServiceObject {
                     // just send all available properties. we have prepared everything on the include list. if they exist, they will be part of `availableProperties`
                     while(availableProperties.hasNext()) {
                         OdmaProperty prop = availableProperties.next();
-                        String nextToken = prop.getType() == OdmaType.REFERENCE && prop.isMultiValue() ? includeListSpec.getNextToken(prop.getName()) : null;
+                        String nextToken = pendingContinuations.remove(prop.getName()) ? includeListSpec.getNextToken(prop.getName()) : null;
                         boolean enforceResolved = includeListSpec.isPropertyIncluded(prop.getName());
-                        this.properties.add(new ServiceProperty(prop, nextToken, enforceResolved, includeListSpec, obj.getId(), rescanPreparedProperties));
+                        this.properties.add(new ServiceProperty(prop, nextToken, enforceResolved, includeListSpec, obj, rescanPreparedProperties));
                         includedProps.add(prop.getName());
                     }
                     this.complete = obj.availablePropertiesComplete();
@@ -108,9 +112,9 @@ public class ServiceObject {
                                 // at this point, it is possible that the `prepareProperties` call failed or that this property actually does not exist
                                 try {
                                     OdmaProperty prop = obj.getProperty(propName);
-                                    String nextToken = prop.getType() == OdmaType.REFERENCE && prop.isMultiValue() ? includeListSpec.getNextToken(prop.getName()) : null;
+                                    String nextToken = pendingContinuations.remove(prop.getName()) ? includeListSpec.getNextToken(prop.getName()) : null;
                                     boolean enforceResolved = true;
-                                    this.properties.add(new ServiceProperty(prop, nextToken, enforceResolved, includeListSpec, obj.getId(), rescanPreparedProperties));
+                                    this.properties.add(new ServiceProperty(prop, nextToken, enforceResolved, includeListSpec, obj, rescanPreparedProperties));
                                     // if there hasn't been an OdmaPropertyNotFoundException, it means that we found a property that has not been prepared properly. We cannot trust availablePropertiesComplete()
                                     this.complete = false;
                                 } catch(OdmaPropertyNotFoundException pnfe) {
@@ -124,9 +128,9 @@ public class ServiceObject {
                     for(OdmaQName propName : includedPropertyNames) {
                         try {
                             OdmaProperty prop = obj.getProperty(propName);
-                            String nextToken = prop.getType() == OdmaType.REFERENCE && prop.isMultiValue() ? includeListSpec.getNextToken(prop.getName()) : null;
+                            String nextToken = pendingContinuations.remove(prop.getName()) ? includeListSpec.getNextToken(prop.getName()) : null;
                             boolean enforceResolved = true;
-                            this.properties.add(new ServiceProperty(prop, nextToken, enforceResolved, includeListSpec, obj.getId(), rescanPreparedProperties));
+                            this.properties.add(new ServiceProperty(prop, nextToken, enforceResolved, includeListSpec, obj, rescanPreparedProperties));
                         } catch(OdmaPropertyNotFoundException pnfe) {
                             // silently ignored
                         }
@@ -144,9 +148,9 @@ public class ServiceObject {
                     // we also need to include the default set
                     while(availableProperties.hasNext()) {
                         OdmaProperty prop = availableProperties.next();
-                        String nextToken = prop.getType() == OdmaType.REFERENCE && prop.isMultiValue() ? includeListSpec.getNextToken(prop.getName()) : null;
+                        String nextToken = pendingContinuations.remove(prop.getName()) ? includeListSpec.getNextToken(prop.getName()) : null;
                         boolean enforceResolved = includeListSpec.isPropertyIncluded(prop.getName());
-                        this.properties.add(new ServiceProperty(prop, nextToken, enforceResolved, includeListSpec, obj.getId(), rescanPreparedProperties));
+                        this.properties.add(new ServiceProperty(prop, nextToken, enforceResolved, includeListSpec, obj, rescanPreparedProperties));
                         includedProps.add(prop.getName());
                     }
                     this.complete = obj.availablePropertiesComplete();
@@ -177,15 +181,26 @@ public class ServiceObject {
                         }
                         try {
                             OdmaProperty prop = obj.getProperty(propName);
-                            String nextToken = prop.getType() == OdmaType.REFERENCE && prop.isMultiValue() ? includeListSpec.getNextToken(prop.getName()) : null;
+                            String nextToken = pendingContinuations.remove(prop.getName()) ? includeListSpec.getNextToken(prop.getName()) : null;
                             boolean enforceResolved = includeListSpec.isPropertyIncluded(prop.getName());
-                            this.properties.add(new ServiceProperty(prop, nextToken, enforceResolved, includeListSpec, obj.getId(), rescanPreparedProperties));
+                            this.properties.add(new ServiceProperty(prop, nextToken, enforceResolved, includeListSpec, obj, rescanPreparedProperties));
                             includedProps.add(propName);
                         } catch(OdmaPropertyNotFoundException pnfe) {
                             this.complete = false;
                         }
                     }
                 }
+            }
+        }
+        for (OdmaQName name : pendingContinuations) {
+            try {
+                OdmaProperty property = obj.getProperty(name);
+                this.properties.add(new ServiceProperty(property, includeListSpec.getNextToken(name),
+                        true, includeListSpec, obj, rescanPreparedProperties));
+                // The adaptor omitted an explicitly requested property from its available set.
+                this.complete = false;
+            } catch (OdmaPropertyNotFoundException e) {
+                throw OpendmaProblem.invalidContinuation();
             }
         }
     }
