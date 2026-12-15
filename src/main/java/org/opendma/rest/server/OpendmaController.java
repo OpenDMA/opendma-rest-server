@@ -63,7 +63,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/opendma")
 public class OpendmaController {
 
-    protected static final String SERVICE_VERSION = "0.8";
+    protected static final String SERVICE_VERSION = "0.9";
     protected static final String UNKNOWN_OPENDMA_VERSION = "unknown";
     protected static final String OPENDMA_API_POM_PROPERTIES = "META-INF/maven/org.opendma/opendma-api/pom.properties";
 
