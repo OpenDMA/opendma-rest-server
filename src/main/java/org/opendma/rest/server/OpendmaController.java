@@ -36,6 +36,7 @@ import org.opendma.exceptions.OdmaPropertyNotFoundException;
 import org.opendma.exceptions.OdmaQuerySyntaxException;
 import org.opendma.rest.server.model.Base64Coder;
 import org.opendma.rest.server.model.IncludeListSpec;
+import org.opendma.rest.server.model.RepositorySearchRequest;
 import org.opendma.rest.server.model.SearchRequest;
 import org.opendma.rest.server.model.SearchResponse;
 import org.opendma.rest.server.model.ServiceObject;
@@ -47,6 +48,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -183,11 +186,23 @@ public class OpendmaController {
         return value != null && !value.trim().isEmpty();
     }
 
-    @GetMapping(value = "/obj/{repoid:.+}", produces = MediaType.APPLICATION_JSON_VALUE)
-    ResponseEntity<ServiceObject> repository(
-            @PathVariable("repoid") String repoId,
-            @Valid @RequestParam(value = "include", required = false) String include,
+    @GetMapping(value = "/repo", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ServiceObject> getRepositoryInfo(
+            @RequestParam("repoId") String repoId,
+            @RequestParam(value = "include", required = false) String include,
             HttpServletRequest httpRequest) {
+        return repository(repoId, include, httpRequest);
+    }
+
+    @GetMapping(value = "/obj/{repoid:.+}", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ServiceObject> getRepositoryInfoLegacy(
+            @PathVariable("repoid") String repoId,
+            @RequestParam(value = "include", required = false) String include,
+            HttpServletRequest httpRequest) {
+        return repository(repoId, include, httpRequest);
+    }
+
+    private ResponseEntity<ServiceObject> repository(String repoId, String include, HttpServletRequest httpRequest) {
 
         IncludeListSpec includeListSpec = include == null ? null  : new IncludeListSpec(IncludeSpecParser.parse(include));
 
@@ -214,12 +229,25 @@ public class OpendmaController {
 
     }
 
+    @GetMapping(value = "/obj", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ServiceObject> getObject(
+            @RequestParam("repoId") String repoId,
+            @RequestParam("objId") String objId,
+            @RequestParam(value = "include", required = false) String include,
+            HttpServletRequest httpRequest) {
+        return object(repoId, objId, include, httpRequest);
+    }
+
     @GetMapping(value = "/obj/{repoid}/{objid:.+}", produces = MediaType.APPLICATION_JSON_VALUE)
-    ResponseEntity<ServiceObject> object(
+    public ResponseEntity<ServiceObject> getObjectLegacy(
             @PathVariable("repoid") String repoId,
             @PathVariable("objid") String objId,
-            @Valid @RequestParam(value = "include", required = false) String include,
+            @RequestParam(value = "include", required = false) String include,
             HttpServletRequest httpRequest) {
+        return object(repoId, objId, include, httpRequest);
+    }
+
+    private ResponseEntity<ServiceObject> object(String repoId, String objId, String include, HttpServletRequest httpRequest) {
 
         IncludeListSpec includeListSpec = include == null ? null  : new IncludeListSpec(IncludeSpecParser.parse(include));
 
@@ -251,11 +279,22 @@ public class OpendmaController {
 
     }
     
+    @PostMapping(value = "/search", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<?> search(
+            @Valid @RequestBody RepositorySearchRequest searchRequest,
+            HttpServletRequest httpRequest) {
+        return search(searchRequest.getRepoId(), searchRequest, httpRequest);
+    }
+
     @PostMapping(value = "/search/{repoid:.+}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-    ResponseEntity<?> search(
+    public ResponseEntity<?> searchLegacy(
             @PathVariable("repoid") String repoId,
             @RequestBody SearchRequest searchRequest,
             HttpServletRequest httpRequest) {
+        return search(repoId, searchRequest, httpRequest);
+    }
+
+    private ResponseEntity<?> search(String repoId, SearchRequest searchRequest, HttpServletRequest httpRequest) {
 
         OdmaSession session;
         try {
@@ -287,11 +326,23 @@ public class OpendmaController {
         return new ResponseEntity<SearchResponse>(new SearchResponse(items), HttpStatus.OK);
     }
 
+    @GetMapping(value = "/bin", produces = MediaType.APPLICATION_OCTET_STREAM_VALUE)
+    public ResponseEntity<InputStreamResource> getContent(
+            @RequestParam("repoId") String repoId,
+            @RequestParam("contentId") String contentId,
+            HttpServletRequest httpRequest) {
+        return content(repoId, contentId, httpRequest);
+    }
+
     @GetMapping(value = "/bin/{repoid}/{contentid:.+}", produces = {"application/octet-stream"})
-    ResponseEntity<InputStreamResource> content(
+    public ResponseEntity<InputStreamResource> getContentLegacy(
             @PathVariable("repoid") String repoId,
             @PathVariable("contentid") String contentId,
             HttpServletRequest httpRequest) {
+        return content(repoId, contentId, httpRequest);
+    }
+
+    private ResponseEntity<InputStreamResource> content(String repoId, String contentId, HttpServletRequest httpRequest) {
 
         OdmaSession session;
         try {
@@ -359,6 +410,12 @@ public class OpendmaController {
 
     }
     
+    // Send an empty 400 response even when the route only produces binary content.
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<Void> missingRequestParameter() {
+        return ResponseEntity.badRequest().build();
+    }
+
     private OdmaSession getSessionForRequest(HttpServletRequest httpRequest) throws OdmaException {
 
         HttpSession httpSession = httpRequest.getSession(true);
