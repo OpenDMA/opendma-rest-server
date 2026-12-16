@@ -531,7 +531,12 @@ public class OpendmaController {
             }
         } else  if(authHeader.toLowerCase().startsWith("basic ")) {
             String base64Credentials = authHeader.substring(6).trim();
-            byte[] credDecoded = Base64Coder.decode(base64Credentials);
+            byte[] credDecoded;
+            try {
+                credDecoded = Base64Coder.decode(base64Credentials);
+            } catch (IllegalArgumentException e) {
+                throw new OdmaAuthenticationException();
+            }
             // byte[] credDecoded = Base64.getDecoder().decode(base64Credentials);
             String credentials = new String(credDecoded, StandardCharsets.UTF_8);
             if (session != null) {
@@ -539,7 +544,7 @@ public class OpendmaController {
                     if(sha256(credentials).equals(httpSession.getAttribute("odmaCredentialsHash"))) {
                         return session;
                     } else {
-                        return null;
+                        throw new OdmaAuthenticationException();
                     }
                 } else {
                     session.close();
@@ -550,7 +555,7 @@ public class OpendmaController {
             }
             final String[] credentialsParts = credentials.split(":", 2);
             if (credentialsParts.length != 2) {
-                return null;
+                throw new OdmaAuthenticationException();
             }
             session = sessionProvider.getSessionForAccount(credentialsParts[0], credentialsParts[1]);
             if (session != null) {
@@ -565,7 +570,7 @@ public class OpendmaController {
                     if(sha256(bearerToken).equals(httpSession.getAttribute("odmaTokenHash"))) {
                         return session;
                     } else {
-                        return null;
+                        throw new OdmaAuthenticationException();
                     }
                 } else {
                     session.close();
@@ -574,7 +579,7 @@ public class OpendmaController {
                     httpSession.removeAttribute("odmaAuthMethod");
                 }
             }
-            session = sessionProvider.getSessionWithToken(new OdmaQName("http","Bearer"), bearerToken);
+            session = sessionProvider.getSessionWithToken(OdmaAdaptor.TOKEN_TYPE_OAUTH2_ACCESS, bearerToken);
             if (session != null) {
                 httpSession.setAttribute("odmaSession", session);
                 httpSession.setAttribute("odmaAuthMethod", "TOKEN");
