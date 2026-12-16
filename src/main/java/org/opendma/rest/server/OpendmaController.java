@@ -529,7 +529,7 @@ public class OpendmaController {
                 httpSession.setAttribute("odmaSession", session);
                 httpSession.setAttribute("odmaAuthMethod", "NONE");
             }
-        } else  if(authHeader.toLowerCase().startsWith("basic ")) {
+        } else if(authHeader.toLowerCase().startsWith("basic ")) {
             String base64Credentials = authHeader.substring(6).trim();
             byte[] credDecoded;
             try {
@@ -585,8 +585,13 @@ public class OpendmaController {
                 httpSession.setAttribute("odmaAuthMethod", "TOKEN");
                 httpSession.setAttribute("odmaTokenHash", sha256(bearerToken));
             }
+        } else {
+            throw new OdmaAuthenticationException();
         }
 
+        if (session == null) {
+            throw new OdmaAuthenticationException();
+        }
         return session;
     }
 
