@@ -566,18 +566,13 @@ public class OpendmaController {
         } else  if(authHeader.toLowerCase().startsWith("bearer ")) {
             String bearerToken = authHeader.substring(7).trim();
             if (session != null) {
-                if("TOKEN".equals(authMethod)) {
-                    if(sha256(bearerToken).equals(httpSession.getAttribute("odmaTokenHash"))) {
-                        return session;
-                    } else {
-                        throw new OdmaAuthenticationException();
-                    }
-                } else {
-                    session.close();
-                    session = null;
-                    httpSession.removeAttribute("odmaSession");
-                    httpSession.removeAttribute("odmaAuthMethod");
+                if ("TOKEN".equals(authMethod) && sha256(bearerToken).equals(httpSession.getAttribute("odmaTokenHash"))) {
+                    return session;
                 }
+                session.close();
+                session = null;
+                httpSession.removeAttribute("odmaSession");
+                httpSession.removeAttribute("odmaAuthMethod");
             }
             session = sessionProvider.getSessionWithToken(OdmaAdaptor.TOKEN_TYPE_OAUTH2_ACCESS, bearerToken);
             if (session != null) {
