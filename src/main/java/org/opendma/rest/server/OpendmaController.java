@@ -87,7 +87,7 @@ public class OpendmaController {
         this.opendmaVersion = detectOpendmaVersion();
     }
     
-    @GetMapping(value = "/", produces = MediaType.APPLICATION_JSON_VALUE)
+    @GetMapping(value = {"", "/"}, produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<ServiceRoot> serviceRoot(HttpServletRequest httpRequest) {
 
         OdmaSession session = requireSession(httpRequest);
