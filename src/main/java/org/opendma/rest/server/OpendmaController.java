@@ -332,9 +332,6 @@ public class OpendmaController {
             throw OpendmaProblem.notFound();
         } catch (OdmaQuerySyntaxException e) {
             throw OpendmaProblem.querySyntax(e.getMessage());
-        } catch (Exception e) {
-            log.error("Search failed", e);
-            throw OpendmaProblem.serviceFailure();
         }
         
         List<ServiceObject> items = new LinkedList<ServiceObject>();
@@ -413,7 +410,7 @@ public class OpendmaController {
                 throw OpendmaProblem.notFound();
             }
             return ContentDownload.response(content);
-        } catch (OpendmaProblem e) {
+        } catch (OpendmaProblem | OdmaAuthenticationException e) {
             throw e;
         } catch (Exception e) {
             log.error("Failed acquiring object and content", e);
