@@ -29,6 +29,7 @@ import org.opendma.api.OdmaRepository;
 import org.opendma.api.OdmaSearchResult;
 import org.opendma.api.OdmaSession;
 import org.opendma.api.OdmaSessionProvider;
+import org.opendma.exceptions.OdmaAccessDeniedException;
 import org.opendma.exceptions.OdmaAuthenticationException;
 import org.opendma.exceptions.OdmaException;
 import org.opendma.exceptions.OdmaObjectNotFoundException;
@@ -67,6 +68,7 @@ public class OpendmaController {
     protected static final String UNKNOWN_OPENDMA_VERSION = "unknown";
     protected static final String OPENDMA_API_POM_PROPERTIES = "META-INF/maven/org.opendma/opendma-api/pom.properties";
 
+    private static final String AUTH_REALM = "OpenDMA REST Service";
     private final OdmaSessionProvider sessionProvider;
     protected final String opendmaVersion;
 
@@ -87,17 +89,7 @@ public class OpendmaController {
     @GetMapping(value = "/", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<ServiceRoot> serviceRoot(HttpServletRequest httpRequest) {
 
-        OdmaSession session;
-        try {
-            session = getSessionForRequest(httpRequest);
-        } catch (OdmaAuthenticationException ae) {
-            HttpHeaders headers = new HttpHeaders();
-            headers.set("WWW-Authenticate", "Basic realm=\"OpenDMA REST Service\"");
-            return new ResponseEntity<>(headers, HttpStatus.UNAUTHORIZED);
-        } catch (Exception e) {
-            log.error("Failed acquiring session", e);
-            throw OpendmaProblem.serviceFailure();
-        }
+        OdmaSession session = requireSession(httpRequest);
 
         ServiceRoot serviceRoot = new ServiceRoot(opendmaVersion, SERVICE_VERSION, session.getRepositoryIds(), session.getSupportedQueryLanguages());
         return new ResponseEntity<ServiceRoot>(serviceRoot, HttpStatus.OK);
@@ -207,17 +199,7 @@ public class OpendmaController {
 
         IncludeListSpec includeListSpec = include == null ? null  : new IncludeListSpec(IncludeSpecParser.parse(include));
 
-        OdmaSession session;
-        try {
-            session = getSessionForRequest(httpRequest);
-        } catch (OdmaAuthenticationException ae) {
-            HttpHeaders headers = new HttpHeaders();
-            headers.set("WWW-Authenticate", "Basic realm=\"OpenDMA REST Service\"");
-            return new ResponseEntity<>(headers, HttpStatus.UNAUTHORIZED);
-        } catch (Exception e) {
-            log.error("Failed acquiring session", e);
-            throw OpendmaProblem.serviceFailure();
-        }
+        OdmaSession session = requireSession(httpRequest);
 
         OdmaRepository repo;
         try {
@@ -252,17 +234,7 @@ public class OpendmaController {
 
         IncludeListSpec includeListSpec = include == null ? null  : new IncludeListSpec(IncludeSpecParser.parse(include));
 
-        OdmaSession session;
-        try {
-            session = getSessionForRequest(httpRequest);
-        } catch (OdmaAuthenticationException ae) {
-            HttpHeaders headers = new HttpHeaders();
-            headers.set("WWW-Authenticate", "Basic realm=\"OpenDMA REST Service\"");
-            return new ResponseEntity<>(headers, HttpStatus.UNAUTHORIZED);
-        } catch (Exception e) {
-            log.error("Failed acquiring session", e);
-            throw OpendmaProblem.serviceFailure();
-        }
+        OdmaSession session = requireSession(httpRequest);
 
         OdmaQName[] propertyNames = null;
         if(includeListSpec != null && !includeListSpec.hasWildcards() && !includeListSpec.isDefaultIncluded()) {
@@ -289,17 +261,7 @@ public class OpendmaController {
 
         IncludeListSpec includeListSpec = include == null ? null  : new IncludeListSpec(IncludeSpecParser.parse(include));
 
-        OdmaSession session;
-        try {
-            session = getSessionForRequest(httpRequest);
-        } catch (OdmaAuthenticationException ae) {
-            HttpHeaders headers = new HttpHeaders();
-            headers.set("WWW-Authenticate", "Basic realm=\"OpenDMA REST Service\"");
-            return new ResponseEntity<>(headers, HttpStatus.UNAUTHORIZED);
-        } catch (Exception e) {
-            log.error("Failed acquiring session", e);
-            throw OpendmaProblem.serviceFailure();
-        }
+        OdmaSession session = requireSession(httpRequest);
 
         OdmaQName[] propertyNames = null;
         if(includeListSpec != null && !includeListSpec.hasWildcards() && !includeListSpec.isDefaultIncluded()) {
@@ -327,17 +289,7 @@ public class OpendmaController {
         OdmaQName typeName = parseQName(qname, "qname");
         IncludeListSpec includeListSpec = include == null ? null : new IncludeListSpec(IncludeSpecParser.parse(include));
 
-        OdmaSession session;
-        try {
-            session = getSessionForRequest(httpRequest);
-        } catch (OdmaAuthenticationException e) {
-            HttpHeaders headers = new HttpHeaders();
-            headers.set("WWW-Authenticate", "Basic realm=\"OpenDMA REST Service\"");
-            return new ResponseEntity<>(headers, HttpStatus.UNAUTHORIZED);
-        } catch (Exception e) {
-            log.error("Failed acquiring session", e);
-            throw OpendmaProblem.serviceFailure();
-        }
+        OdmaSession session = requireSession(httpRequest);
 
         try {
             OdmaClass type = session.getType(repositoryId, typeName);
@@ -371,17 +323,7 @@ public class OpendmaController {
             throw OpendmaProblem.invalidRequest("The search body requires a query string.");
         }
 
-        OdmaSession session;
-        try {
-            session = getSessionForRequest(httpRequest);
-        } catch (OdmaAuthenticationException ae) {
-            HttpHeaders headers = new HttpHeaders();
-            headers.set("WWW-Authenticate", "Basic realm=\"OpenDMA REST Service\"");
-            return new ResponseEntity<>(headers, HttpStatus.UNAUTHORIZED);
-        } catch (Exception e) {
-            log.error("Failed acquiring session", e);
-            throw OpendmaProblem.serviceFailure();
-        }
+        OdmaSession session = requireSession(httpRequest);
 
         OdmaSearchResult result;
         try {
@@ -421,17 +363,7 @@ public class OpendmaController {
     private ResponseEntity<InputStreamResource> content(String repoId, String contentId, HttpServletRequest httpRequest) {
         OdmaId repositoryId = parseId(repoId, "repoId");
 
-        OdmaSession session;
-        try {
-            session = getSessionForRequest(httpRequest);
-        } catch (OdmaAuthenticationException ae) {
-            HttpHeaders headers = new HttpHeaders();
-            headers.set("WWW-Authenticate", "Basic realm=\"OpenDMA REST Service\"");
-            return new ResponseEntity<>(headers, HttpStatus.UNAUTHORIZED);
-        } catch (Exception e) {
-            log.error("Failed acquiring session", e);
-            throw OpendmaProblem.serviceFailure();
-        }
+        OdmaSession session = requireSession(httpRequest);
         
         List<String> contentIdParts = SafeSplitter.split(contentId);
         if(contentIdParts.size() != 3) {
@@ -507,6 +439,39 @@ public class OpendmaController {
             }
         }
         throw OpendmaProblem.invalidRequest(parameter + " is required.");
+    }
+
+    private OdmaSession requireSession(HttpServletRequest request) {
+        try {
+            return getSessionForRequest(request);
+        } catch (OdmaAccessDeniedException e) {
+            throw OpendmaProblem.accessDenied();
+        } catch (OdmaException e) {
+            log.error("Failed acquiring session", e);
+            throw OpendmaProblem.serviceFailure();
+        }
+    }
+
+    @ExceptionHandler(OdmaAuthenticationException.class)
+    public ResponseEntity<byte[]> authenticationRequired(OdmaAuthenticationException ex, HttpServletRequest request,
+            HttpServletResponse response) {
+        if (response.isCommitted()) {
+            if (MediaType.APPLICATION_OCTET_STREAM_VALUE.equals(response.getContentType())) {
+                ContentTransferAbort.abort(request, ex);
+            }
+            throw ex;
+        }
+        response.addHeader(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\"" + AUTH_REALM + "\", charset=\"UTF-8\"");
+        List<OdmaQName> supportedTokenTypes = sessionProvider.getSupportedTokenTypes();
+        if (supportedTokenTypes != null && supportedTokenTypes.contains(OdmaAdaptor.TOKEN_TYPE_OAUTH2_ACCESS)) {
+            response.addHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer realm=\"" + AUTH_REALM + "\"");
+        }
+        return OpendmaProblem.authenticationRequired().toResponse();
+    }
+
+    @ExceptionHandler(OdmaAccessDeniedException.class)
+    public ResponseEntity<byte[]> accessDenied() {
+        return OpendmaProblem.accessDenied().toResponse();
     }
 
     @ExceptionHandler(OpendmaProblem.class)

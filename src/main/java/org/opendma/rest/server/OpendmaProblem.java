@@ -36,6 +36,14 @@ public final class OpendmaProblem extends RuntimeException {
                 "Invalid continuation token", "The token cannot be applied to the requested object and property.");
     }
 
+    static OpendmaProblem authenticationRequired() {
+        return new OpendmaProblem(HttpStatus.UNAUTHORIZED, "authentication-required", "Authentication required", null);
+    }
+
+    static OpendmaProblem accessDenied() {
+        return new OpendmaProblem(HttpStatus.FORBIDDEN, "access-denied", "Access denied", null);
+    }
+
     public static OpendmaProblem notFound() {
         return new OpendmaProblem(HttpStatus.NOT_FOUND, "not-found", "Resource not found", null);
     }
